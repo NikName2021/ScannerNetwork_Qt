@@ -56,4 +56,31 @@ public:
     }
 };
 
+/**
+ * @brief Класс для конкретного сервиса (порта) на узле.
+ */
+class ServiceNode : public NetworkNode {
+public:
+    ServiceNode(QString ip, int port) : NetworkNode(ip), m_port(port) {
+        m_baseColor = Qt::yellow;
+    }
+
+    void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override {
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setBrush(QColor(255, 165, 0)); // Оранжевый для сервисов
+        painter->drawEllipse(-8, -8, 16, 16); // Маленький кружок
+        
+        painter->setPen(Qt::white);
+        painter->setFont(QFont("Arial", 7));
+        painter->drawText(QRectF(-30, 10, 60, 15), Qt::AlignCenter, QString(":%1").arg(m_port));
+    }
+
+    QRectF boundingRect() const override {
+        return QRectF(-30, -10, 60, 40);
+    }
+
+private:
+    int m_port;
+};
+
 #endif // DERIVEDNODES_H

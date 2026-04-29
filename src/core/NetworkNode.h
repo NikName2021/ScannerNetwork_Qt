@@ -36,6 +36,7 @@ public:
     void setStatus(Status status);
     void setHostname(const QString& hostname);
     void addEdge(NetworkEdge* edge);
+    QVector<NetworkEdge*> edges() const { return m_edges; }
 
     // Методы QGraphicsItem (обязательны для реализации в производных классах или здесь)
     QRectF boundingRect() const override;

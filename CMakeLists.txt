@@ -21,6 +21,8 @@ add_executable(Network_project
     src/ui/MainWindow.h
     src/ui/TopologyView.cpp
     src/ui/TopologyView.h
+    src/network/NetworkScanner.cpp
+    src/network/NetworkScanner.h
 )
 
 target_link_libraries(Network_project PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
