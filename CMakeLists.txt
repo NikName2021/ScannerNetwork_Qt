@@ -6,9 +6,9 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Svg)
 
-add_executable(Network_project 
+add_executable(Network_project
     main.cpp
     src/core/NetworkNode.cpp
     src/core/NetworkNode.h
@@ -25,4 +25,5 @@ add_executable(Network_project
     src/network/NetworkScanner.h
 )
 
-target_link_libraries(Network_project PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
+target_link_libraries(Network_project PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Svg)

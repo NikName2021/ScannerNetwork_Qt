@@ -10,10 +10,6 @@
 class NetworkNode;
 class NetworkEdge;
 
-/**
- * @brief Движок автоматической расстановки узлов.
- * Использует силовой алгоритм (Force-directed layout).
- */
 class LayoutEngine : public QObject {
     Q_OBJECT
 
@@ -33,4 +29,4 @@ private:
     QMap<NetworkNode*, QPointF> m_velocities;
 };
 
-#endif // LAYOUTENGINE_H
+#endif

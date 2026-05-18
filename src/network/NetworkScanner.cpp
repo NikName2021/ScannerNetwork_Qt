@@ -2,31 +2,70 @@
 #include <QProcess>
 #include <QTcpSocket>
 #include <QDebug>
-#include <QCoreApplication>
 #include <QRegularExpression>
 #include <QFile>
+#include <QTextStream>
+#include <QDir>
+#include <QCoreApplication>
 
-NetworkScanner::NetworkScanner(QObject *parent) : QObject(parent), m_abort(false) {}
+namespace {
+QString getEnvValue(const QString &key, const QString &defaultValue = "") {
+    QByteArray envVal = qgetenv(key.toLocal8Bit());
+    if (!envVal.isEmpty()) {
+        return QString::fromLocal8Bit(envVal);
+    }
+
+    QStringList paths = {
+        QDir::current().filePath(".env"),
+        QDir(QCoreApplication::applicationDirPath()).filePath(".env")
+    };
+
+    for (const QString &path : paths) {
+        QFile file(path);
+        if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            QTextStream in(&file);
+            while (!in.atEnd()) {
+                QString line = in.readLine().trimmed();
+                if (line.isEmpty() || line.startsWith('#')) continue;
+                int eqIdx = line.indexOf('=');
+                if (eqIdx > 0) {
+                    QString k = line.left(eqIdx).trimmed();
+                    QString v = line.mid(eqIdx + 1).trimmed();
+                    if ((v.startsWith('"') && v.endsWith('"')) ||
+                        (v.startsWith('\'') && v.endsWith('\''))) {
+                        v = v.mid(1, v.length() - 2);
+                    }
+                    if (k == key) {
+                        return v;
+                    }
+                }
+            }
+        }
+    }
+    return defaultValue;
+}
+}
+
+NetworkScanner::NetworkScanner(QObject *parent) : QObject(parent) {}
 
 void NetworkScanner::startScan(const QString &input) {
     m_abort = false;
-    
+
     QString baseIp;
     int start = 1;
-    int end = 254;
+    int end   = 254;
     bool singleHost = false;
 
-    // Парсинг диапазона (напр. 192.168.1.10-50 или 192.168.1.1-192.168.1.254)
     if (input.contains('-')) {
         QStringList rangeParts = input.split('-');
-        QString startIp = rangeParts[0].trimmed();
-        QString endPart = rangeParts[1].trimmed();
+        QString startIp  = rangeParts[0].trimmed();
+        QString endPart  = rangeParts[1].trimmed();
 
         QStringList startOctets = startIp.split('.');
         if (startOctets.size() == 4) {
             baseIp = QString("%1.%2.%3").arg(startOctets[0]).arg(startOctets[1]).arg(startOctets[2]);
-            start = startOctets[3].toInt();
-            
+            start  = startOctets[3].toInt();
+
             if (endPart.contains('.')) {
                 QStringList endOctets = endPart.split('.');
                 if (endOctets.size() == 4) end = endOctets[3].toInt();
@@ -54,14 +93,14 @@ void NetworkScanner::startScan(const QString &input) {
         return;
     }
 
-    int foundCount = 0;
+    const int total = std::max(1, end - start);
+    int foundCount  = 0;
 
     for (int i = start; i <= end; ++i) {
         if (m_abort) break;
 
         QString ip = singleHost ? baseIp : QString("%1.%2").arg(baseIp).arg(i);
-        
-        // Пишем в лог каждые 10 адресов, чтобы не спамить, но показывать прогресс
+
         if (!singleHost && i % 10 == 0) {
             emit logMessage(QString("Проверка диапазона: %1 ...").arg(ip));
         }
@@ -69,18 +108,17 @@ void NetworkScanner::startScan(const QString &input) {
         if (ping(ip)) {
             foundCount++;
             emit logMessage(QString("[+] Устройство %1 отвечает на пинг!").arg(ip));
-            
             emit logMessage(QString("  > Глубокое сканирование %1...").arg(ip));
-            
+
             NodeData data;
             if (m_useNmap) {
                 data = scanWithNmap(ip);
             } else {
-                data.ip = ip;
+                data.ip      = ip;
                 data.isAlive = true;
                 data.openPorts = scanPorts(ip);
             }
-            
+
             if (!data.openPorts.isEmpty()) {
                 emit logMessage(QString("  > Найдено портов: %1").arg(data.openPorts.size()));
                 if (!data.serviceDetails.isEmpty()) {
@@ -102,14 +140,14 @@ void NetworkScanner::startScan(const QString &input) {
         }
 
         if (!singleHost) {
-            emit scanProgress((i * 100) / 254);
+            emit scanProgress(((i - start) * 100) / total);
         } else {
             emit scanProgress(100);
         }
-        
-        QCoreApplication::processEvents();
+
     }
 
+    emit scanProgress(100);
     emit logMessage(QString("--- Сканирование завершено. Найдено устройств: %1 ---").arg(foundCount));
     emit scanFinished();
 }
@@ -121,7 +159,7 @@ void NetworkScanner::stopScan() {
 bool NetworkScanner::ping(const QString &ip) {
     QProcess pingProcess;
     QStringList arguments;
-    
+
 #ifdef Q_OS_WIN
     arguments << "-n" << "1" << "-w" << "400" << ip;
 #else
@@ -130,91 +168,96 @@ bool NetworkScanner::ping(const QString &ip) {
 
     pingProcess.start("ping", arguments);
     pingProcess.waitForFinished(1200);
-    
     return pingProcess.exitCode() == 0;
 }
 
 QVector<int> NetworkScanner::scanPorts(const QString &ip) {
-    // Расширенный список популярных портов
     QVector<int> ports = {21, 22, 23, 25, 53, 80, 110, 139, 443, 445, 1433, 3306, 3389, 5432, 6379, 8080, 27017};
     QVector<int> openPorts;
 
     for (int port : ports) {
         QTcpSocket socket;
         socket.connectToHost(ip, port);
-        
-        // Ждем 100мс — для локальной сети этого достаточно
         if (socket.waitForConnected(100)) {
             openPorts.append(port);
             emit logMessage(QString("    [!] Обнаружен открытый порт: %1").arg(port));
             socket.disconnectFromHost();
         }
     }
-    
     return openPorts;
 }
 
 NodeData NetworkScanner::scanWithNmap(const QString &ip) {
     NodeData data;
-    data.ip = ip;
+    data.ip      = ip;
     data.isAlive = true;
 
     QProcess nmap;
-    QString nmapPath = "nmap"; // По умолчанию
-    
-    // Проверка типичных путей для macOS (Homebrew)
-    if (QFile::exists("/opt/homebrew/bin/nmap")) nmapPath = "/opt/homebrew/bin/nmap";
-    else if (QFile::exists("/usr/local/bin/nmap")) nmapPath = "/usr/local/bin/nmap";
-
-    emit logMessage(QString("  [Запуск]: %1 -sV -F -T4 %2").arg(nmapPath).arg(ip));
-    
-    nmap.start(nmapPath, {"-sV", "-F", "-T4", "--host-timeout", "20s", ip});
-    
-    if (!nmap.waitForStarted()) {
-        emit logMessage("  [!] Ошибка: Команда nmap не запустилась. Проверьте путь.");
-        return data; 
+    QString envNmapPath = getEnvValue("NMAP_PATH");
+    QString nmapPath = "nmap";
+    if (!envNmapPath.isEmpty()) {
+        nmapPath = envNmapPath;
+    } else if (QFile::exists("/opt/homebrew/bin/nmap")) {
+        nmapPath = "/opt/homebrew/bin/nmap";
+    } else if (QFile::exists("/usr/local/bin/nmap")) {
+        nmapPath = "/usr/local/bin/nmap";
     }
 
+    emit logMessage(QString("  [Запуск]: %1 -sV -F -T4 %2").arg(nmapPath).arg(ip));
+    nmap.start(nmapPath, {"-sV", "-F", "-T4", "--host-timeout", "20s", ip});
+
+    if (!nmap.waitForStarted()) {
+        emit logMessage("  [!] Ошибка: Команда nmap не запустилась.");
+        return data;
+    }
     if (!nmap.waitForFinished(30000)) {
-        emit logMessage("  [!] Ошибка: Nmap работал слишком долго и был прерван.");
+        emit logMessage("  [!] Ошибка: Nmap превысил лимит времени.");
         nmap.kill();
     }
 
-    QString output = nmap.readAllStandardOutput();
-    QString errorOutput = nmap.readAllStandardError();
-    
+    const QString output      = nmap.readAllStandardOutput();
+    const QString errorOutput = nmap.readAllStandardError();
+
     if (output.isEmpty()) {
         emit logMessage("  [?] Nmap не вернул данных. Ошибка: " + errorOutput);
     }
-    
-    QStringList lines = output.split('\n');
-    for (const QString &line : lines) {
-        // Выводим все строки, содержащие информацию о портах для отладки
-        if (line.contains("/tcp") || line.contains("SERVICE")) {
-            emit logMessage("    DEBUG: " + line.trimmed());
-        }
-        // Парсим открытые порты (формат: 80/tcp open http Apache httpd 2.4.41)
-        if (line.contains("/tcp") && line.contains("open")) {
-            QStringList parts = line.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
-            if (parts.size() >= 1) {
-                int port = parts[0].split('/')[0].toInt();
-                data.openPorts << port;
-                
-                // Собираем инфо о сервисах для лога/тултипа
-                if (parts.size() >= 3) {
-                    data.serviceDetails += QString("    [%1] %2\n").arg(port).arg(parts.mid(2).join(' '));
-                }
+
+    static const QRegularExpression hostnameRe(
+        R"(Nmap scan report for (?:(\S+)\s+\([\d.]+\)|(\S+)))"
+    );
+    static const QRegularExpression portRe(
+        R"(\s*(\d+)/tcp\s+open\s+\S+\s*(.*))"
+    );
+
+    for (const QString &line : output.split('\n')) {
+        if (line.contains("Nmap scan report for")) {
+            QRegularExpressionMatch m = hostnameRe.match(line);
+            if (m.hasMatch()) {
+                data.hostname = m.captured(1).isEmpty() ? m.captured(2) : m.captured(1);
             }
         }
-        
-        // Попытка вытянуть Hostname
-        if (line.contains("Nmap scan report for")) {
-            QStringList parts = line.split(' ');
-            if (parts.size() > 4) data.hostname = parts[4];
+        if (line.contains("/tcp") && line.contains("open")) {
+            emit logMessage("    PORT: " + line.trimmed());
+            QRegularExpressionMatch m = portRe.match(line);
+            if (m.hasMatch()) {
+                int port = m.captured(1).toInt();
+                data.openPorts << port;
+                if (!m.captured(2).isEmpty()) {
+                    data.serviceDetails += QString("    [%1] %2\n").arg(port).arg(m.captured(2).trimmed());
+                }
+            }
         }
     }
 
     if (data.hostname.isEmpty()) data.hostname = "Host " + ip;
-
     return data;
+}
+
+void NetworkScanner::pingHost(const QString &ip) {
+    emit logMessage(QString("<font color='cyan'>[Ping] → %1 ...</font>").arg(ip));
+    if (ping(ip)) {
+        emit logMessage(QString("<font color='#00ff00'>[Ping] ✓ %1 отвечает</font>").arg(ip));
+    } else {
+        emit logMessage(QString("<font color='red'>[Ping] ✗ %1 не отвечает</font>").arg(ip));
+    }
 }

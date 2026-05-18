@@ -6,7 +6,7 @@
 NetworkEdge::NetworkEdge(NetworkNode* source, NetworkNode* dest)
     : m_source(source), m_dest(dest) {
     setAcceptedMouseButtons(Qt::NoButton);
-    setZValue(-1); // Линии всегда под узлами
+    setZValue(-1);
     adjust();
 }
 
@@ -30,7 +30,6 @@ void NetworkEdge::paint(QPainter* painter, const QStyleOptionGraphicsItem* optio
     QLineF line(m_sourcePoint, m_destPoint);
     if (qFuzzyCompare(line.length(), qreal(0.0))) return;
 
-    // Рисуем линию - Светлая для темной темы
     painter->setPen(QPen(QColor(200, 200, 200, 150), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     painter->drawLine(line);
 }

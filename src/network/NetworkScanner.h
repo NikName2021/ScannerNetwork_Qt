@@ -4,24 +4,18 @@
 #include <QObject>
 #include <QString>
 #include <QVector>
+#include <atomic>
 
-/**
- * @brief Структура для передачи данных о найденном узле.
- */
 struct NodeData {
     QString ip;
     QString mac;
     QString hostname;
-    QString osInfo;         // Новое: информация об ОС
-    QString serviceDetails; // Новое: подробности о сервисах
-    bool isAlive;
+    QString osInfo;
+    QString serviceDetails;
+    bool isAlive = false;
     QVector<int> openPorts;
 };
 
-/**
- * @brief Класс-воркер для сканирования сети.
- * Предназначен для работы в отдельном потоке.
- */
 class NetworkScanner : public QObject {
     Q_OBJECT
 
@@ -29,12 +23,9 @@ public:
     explicit NetworkScanner(QObject *parent = nullptr);
 
 public slots:
-    /**
-     * @brief Начать сканирование диапазона IP.
-     * @param baseIp Базовая часть IP (напр. "192.168.1")
-     */
     void startScan(const QString &baseIp);
     void stopScan();
+    void pingHost(const QString &ip);
     void setUseNmap(bool use) { m_useNmap = use; }
 
 signals:
@@ -46,10 +37,10 @@ signals:
 private:
     bool ping(const QString &ip);
     QVector<int> scanPorts(const QString &ip);
-    NodeData scanWithNmap(const QString &ip); // Новый метод
+    NodeData scanWithNmap(const QString &ip);
 
-    bool m_abort;
+    std::atomic<bool> m_abort{false};
     bool m_useNmap = false;
 };
 
-#endif // NETWORKSCANNER_H
+#endif
