@@ -4,6 +4,7 @@
 #include <QPointF>
 #include <QGraphicsScene>
 #include <qmath.h>
+#include <QHash>
 
 LayoutEngine::LayoutEngine(QVector<NetworkNode*>* nodes, QVector<NetworkEdge*>* edges, QObject* parent)
     : QObject(parent), m_nodesPtr(nodes), m_edgesPtr(edges) {
@@ -64,7 +65,34 @@ void LayoutEngine::calculateForces() {
             totalForce += (diff / dist) * stretch * attractionK;
         }
 
-        totalForce -= nodeA->pos() * 0.005;
+        // Центр гравитации зависит от подсети для физической кластеризации разных сетей
+        QPointF center(0, 0);
+        QString ip = nodeA->ip();
+        int lastDot = ip.lastIndexOf('.');
+        if (lastDot > 0) {
+            QString subnet = ip.left(lastDot);
+            uint hash = qHash(subnet);
+            // Если подсеть одна — притягиваем к (0,0), если несколько — разносим центры по окружности
+            double angle = (hash % 8) * (2.0 * M_PI / 8.0);
+            double radius = 350.0;
+            
+            // Динамически проверяем наличие других подсетей в текущем графе
+            bool multipleSubnets = false;
+            for (NetworkNode* otherNode : currentNodes) {
+                if (otherNode) {
+                    QString otherIp = otherNode->ip();
+                    int otherLastDot = otherIp.lastIndexOf('.');
+                    if (otherLastDot > 0 && otherIp.left(otherLastDot) != subnet) {
+                        multipleSubnets = true;
+                        break;
+                    }
+                }
+            }
+            if (multipleSubnets) {
+                center = QPointF(std::cos(angle) * radius, std::sin(angle) * radius);
+            }
+        }
+        totalForce -= (nodeA->pos() - center) * 0.005;
 
         QPointF velocity = (m_velocities[nodeA] + totalForce) * damping;
 

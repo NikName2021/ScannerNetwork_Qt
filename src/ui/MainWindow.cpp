@@ -410,14 +410,31 @@ void MainWindow::addNewNode(const NodeData &data) {
         connectEdge(newNode, svcNode);
     }
 
-    Router *mainRouter = nullptr;
+    Router *subnetRouter = nullptr;
+    QString nodeIp = newNode->ip();
+    int lastDotNode = nodeIp.lastIndexOf('.');
+    QString nodeSubnet = (lastDotNode > 0) ? nodeIp.left(lastDotNode) : "";
+
     for (NetworkNode *n : m_nodes) {
-        if (auto *r = dynamic_cast<Router*>(n)) { mainRouter = r; break; }
+        if (auto *r = dynamic_cast<Router*>(n)) {
+            QString rIp = r->ip();
+            int lastDotR = rIp.lastIndexOf('.');
+            QString rSubnet = (lastDotR > 0) ? rIp.left(lastDotR) : "";
+            if (rSubnet == nodeSubnet) {
+                subnetRouter = r;
+                break;
+            }
+        }
     }
 
-    if (mainRouter && !dynamic_cast<ServiceNode*>(newNode)) {
-        if (dynamic_cast<Router*>(newNode)) {
+    if (!subnetRouter) {
+        for (NetworkNode *n : m_nodes) {
+            if (auto *r = dynamic_cast<Router*>(n)) { subnetRouter = r; break; }
+        }
+    }
 
+    if (subnetRouter && !dynamic_cast<ServiceNode*>(newNode)) {
+        if (dynamic_cast<Router*>(newNode)) {
             for (NetworkNode *n : m_nodes) {
                 if (n == newNode || dynamic_cast<ServiceNode*>(n) || dynamic_cast<Router*>(n)) continue;
                 bool hasRouter = false;
@@ -429,7 +446,7 @@ void MainWindow::addNewNode(const NodeData &data) {
                 if (!hasRouter) connectEdge(newNode, n);
             }
         } else {
-            connectEdge(mainRouter, newNode);
+            connectEdge(subnetRouter, newNode);
         }
     }
 
@@ -554,14 +571,37 @@ void MainWindow::onLoadTopology() {
         }
     } else {
 
-        Router *mainRouter = nullptr;
         for (NetworkNode *n : m_nodes) {
-            if (auto *r = dynamic_cast<Router*>(n)) { mainRouter = r; break; }
-        }
-        if (mainRouter) {
-            for (NetworkNode *n : m_nodes) {
-                if (n != mainRouter && !dynamic_cast<ServiceNode*>(n))
-                    connectEdge(mainRouter, n);
+            if (dynamic_cast<Router*>(n) || dynamic_cast<ServiceNode*>(n)) continue;
+
+            QString nodeIp = n->ip();
+            int lastDotNode = nodeIp.lastIndexOf('.');
+            QString nodeSubnet = (lastDotNode > 0) ? nodeIp.left(lastDotNode) : "";
+
+            Router *subnetRouter = nullptr;
+            for (NetworkNode *other : m_nodes) {
+                if (auto *r = dynamic_cast<Router*>(other)) {
+                    QString rIp = r->ip();
+                    int lastDotR = rIp.lastIndexOf('.');
+                    QString rSubnet = (lastDotR > 0) ? rIp.left(lastDotR) : "";
+                    if (rSubnet == nodeSubnet) {
+                        subnetRouter = r;
+                        break;
+                    }
+                }
+            }
+
+            if (!subnetRouter) {
+                for (NetworkNode *other : m_nodes) {
+                    if (auto *r = dynamic_cast<Router*>(other)) {
+                        subnetRouter = r;
+                        break;
+                    }
+                }
+            }
+
+            if (subnetRouter) {
+                connectEdge(subnetRouter, n);
             }
         }
     }
